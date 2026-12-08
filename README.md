@@ -122,6 +122,18 @@ El binario queda en `target\release\mover_paginas_2027.exe` y `build.ps1`
 deja una copia como `Mover paginas Cortadas 2027.exe`. Guía completa en
 [`COMPILAR_WINDOWS.md`](COMPILAR_WINDOWS.md).
 
+### Instalador de Windows (Inno Setup)
+
+```powershell
+.\build_instalador.ps1
+```
+
+Genera `dist-installers\Mover_Paginas_Cortadas_2027_<version>_Win_x64_Installer.exe`
+(Inno Setup 6; la versión se lee de `Cargo.toml`). Instala en
+`C:\Archivos de programa` y crea el acceso directo en el Escritorio
+(marcado por defecto) más el del menú Inicio. El exe no está firmado:
+SmartScreen puede avisar ("Más información → Ejecutar igualmente").
+
 ## Tests
 
 ```bash

@@ -1,5 +1,7 @@
 # Mover Páginas Cortadas 2027
 
+## Aplicación para Artes Gráficas
+
 Aplicación de escritorio en **Rust** (egui/eframe) que reordena las páginas
 de un PDF en grupos de cuatro —el patrón `(a, b, c, d) → (a, d, b, c)` usado
 al preparar pliegos— sin modificar el contenido del documento.
@@ -23,7 +25,7 @@ xref streams. El PDF de entrada no se modifica jamás.
 Los PDFs **cifrados** se rechazan con un mensaje claro:
 `PDF cifrado: no es compatible con esta aplicación`.
 
-### Validaciones (mensajes idénticos a la versión original)
+### Validaciones (mensajes exactos)
 
 | Caso | Mensaje |
 |---|---|
@@ -141,7 +143,7 @@ cargo test --release
 ```
 
 8 tests de integración, todos **sintéticos** (no necesitan ningún PDF del
-disco): paridad del algoritmo con el original Python (20 casos), mensajes de
+disco): 20 casos de verificación del algoritmo de reordenación, mensajes de
 validación exactos, nomenclatura `_movido`, documento de 12 páginas con
 herencia de propiedades (Rotate, MediaBox…), PDF con ObjStm + xref stream,
 rechazo de rangos inválidos y error legible ante PDF corrupto.

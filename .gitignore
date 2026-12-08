@@ -1,0 +1,11 @@
+# Rust
+/target
+
+# Artefactos de compilación locales
+/build
+*.app/
+*.dmg
+*.part
+
+# macOS
+.DS_Store

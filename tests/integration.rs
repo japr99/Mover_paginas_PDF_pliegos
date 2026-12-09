@@ -384,6 +384,41 @@ fn sintetico_12_paginas_movimiento_completo() {
     let _ = fs::remove_file(&out);
 }
 
+/// Regresión del error 109 de Acrobat: la salida del movedor debe separar
+/// cada objeto copiado del siguiente con un blanco. Si "endobj" queda
+/// pegado al número del objeto siguiente ("endobj3 0 obj"), el tokenizador
+/// lee "endobj3" como una sola palabra desconocida (los dígitos no son
+/// separadores) y Acrobat rechaza el documento. Los streams de test llevan
+/// marcadores "MARK-NN", sin la palabra "endobj".
+#[test]
+fn sintetico_movido_sepura_endobj_del_siguiente_objeto() {
+    let src = write_tmp("mover_sep.pdf", &build_pdf_12_paginas());
+    let out = output_path_for(&src);
+    let _ = fs::remove_file(&out);
+
+    pdf::mover::move_pages(&src, 1, 4, |_, _| {}).unwrap();
+
+    let data = fs::read(&out).unwrap();
+    let mut pegados = 0;
+    for (i, w) in data.windows(6).enumerate() {
+        if w == b"endobj" {
+            if let Some(&c) = data.get(i + 6) {
+                if !c.is_ascii_whitespace() {
+                    pegados += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(
+        pegados, 0,
+        "hay {} 'endobj' pegados al objeto siguiente (falta separador)",
+        pegados
+    );
+
+    let _ = fs::remove_file(&src);
+    let _ = fs::remove_file(&out);
+}
+
 #[test]
 fn sintetico_varios_rangos() {
     let src = write_tmp("mover12b.pdf", &build_pdf_12_paginas());

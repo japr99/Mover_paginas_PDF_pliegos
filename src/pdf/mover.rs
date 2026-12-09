@@ -237,6 +237,13 @@ fn write_output(
         if let Some(XrefEntry::Offset(off)) = doc.entries.get(num) {
             let start = w.stream_position()?;
             copy_object_verbatim(&mut inp, &mut w, &mut len_reader, doc, *num, *off)?;
+            // Separador obligatorio tras "endobj": la copia verbatim termina
+            // justo en la keyword, y sin separador el número del objeto
+            // siguiente queda pegado ("endobj3 0 obj"). El tokenizador lee
+            // "endobj3" como una sola palabra desconocida (los dígitos no son
+            // separadores) y los lectores estrictos como Acrobat rechazan el
+            // documento ("error 109 / objeto mal formateado").
+            w.write_all(b"\n")?;
             offsets.insert(*num, start);
         }
     }

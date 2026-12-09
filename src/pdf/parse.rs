@@ -839,7 +839,7 @@ fn parse_xref_section(file: &mut File, off: u64, file_len: u64) -> Result<XrefSe
     }
     let probe = read_at(file, off, 64)?;
     if probe.starts_with(b"xref") {
-        parse_classic_xref(file, off)
+        parse_classic_xref(file, off, file_len)
     } else {
         parse_xref_stream(file, off)
     }
@@ -996,8 +996,32 @@ fn find_stream_keyword(buf: &[u8], from: usize) -> Result<u64> {
     Err("keyword 'stream' no encontrado".into())
 }
 
-fn parse_classic_xref(file: &mut File, off: u64) -> Result<XrefSection> {
-    let buf = read_at(file, off, 256 * 1024)?;
+/// Parsea una tabla xref clásica que empieza en `off`.
+///
+/// La tabla puede superar la ventana inicial de 256 KB (documentos antiguos
+/// con decenas de miles de objetos: ~20 bytes por entrada), así que si aún
+/// no se ha alcanzado la palabra `trailer` se expande el buffer enganchando
+/// bloques (duplicando) hasta encontrarla o llegar al final del fichero.
+/// La región entre startxref y trailer es ASCII puro (entradas + keywords),
+/// así que buscar `trailer` ahí es seguro.
+fn parse_classic_xref(file: &mut File, off: u64, file_len: u64) -> Result<XrefSection> {
+    const MAX_TABLE: u64 = 64 * 1024 * 1024;
+    let mut buf = read_at(file, off, 256 * 1024)?;
+    while !buf.windows(7).any(|w| w == b"trailer") {
+        let have = buf.len() as u64;
+        if off + have >= file_len {
+            break;
+        }
+        if have >= MAX_TABLE {
+            return Err("tabla xref clásica demasiado grande (>64 MB)".into());
+        }
+        let want = std::cmp::min(file_len - off - have, have);
+        let mut more = read_at(file, off + have, want as usize)?;
+        if more.is_empty() {
+            break;
+        }
+        buf.append(&mut more);
+    }
     let mut i = 4; // saltar "xref"
     let mut entries = BTreeMap::new();
     let mut trailer_dict: Option<Vec<u8>> = None;

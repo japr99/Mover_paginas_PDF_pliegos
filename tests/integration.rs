@@ -8,6 +8,9 @@
 //!    orden por grupos de 4, materialización de herencia, streams intactos.
 //! 3. PDF con xref STREAM + ObjStm (diccionarios de página comprimidos).
 //! 4. Mensajes de validación y nombre de salida: paridad exacta.
+//! 5. Tabla xref clásica mayor que la ventana inicial de 256 KB (regresión
+//!    de "trailer sin /Root" en documentos antiguos con decenas de miles de
+//!    objetos).
 
 use mover_paginas_2027::pdf;
 use mover_paginas_2027::pdf::mover::{
@@ -459,4 +462,47 @@ fn pdf_corrupto_error_legible() {
     eprintln!("error legible para PDF corrupto: {}", msg);
     let _ = fs::remove_file(&src);
     let _ = fs::remove_file(&out);
+}
+
+/// PDF con tabla xref clásica VÁLIDA de 15.000 entradas (~300 KB): supera la
+/// ventana inicial de 256 KB. Regresión de "trailer sin /Root" en documentos
+/// antiguos con decenas de miles de objetos.
+fn build_big_xref_pdf() -> PathBuf {
+    let objs: Vec<Vec<u8>> = vec![
+        b"1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n".to_vec(),
+        b"2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 200 100]/Resources<<>>>>\nendobj\n".to_vec(),
+        b"3 0 obj\n<</Type/Page/Parent 2 0 R/Contents 4 0 R>>\nendobj\n".to_vec(),
+        b"4 0 obj\n<</Length 5>>\nstream\nHELLO\nendstream\nendobj\n".to_vec(),
+    ];
+
+    let mut out = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
+    let mut offsets = Vec::new();
+    for obj in &objs {
+        offsets.push(out.len() as u64);
+        out.extend_from_slice(obj);
+    }
+    let xref_off = out.len() as u64;
+    const N: u64 = 15_000; // 15.000 x 20 bytes ≈ 300 KB > ventana de 256 KB
+    out.extend_from_slice(format!("xref\n0 {}\n", N).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n"); // obj 0: libre
+    for off in &offsets {
+        out.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
+    }
+    for _ in (objs.len() as u64 + 1)..N {
+        out.extend_from_slice(b"0000000000 65535 f \n"); // objetos inexistentes: libres
+    }
+    out.extend_from_slice(
+        format!("trailer\n<</Root 1 0 R /Size {} >>\nstartxref\n{}\n%%EOF\n", N, xref_off)
+            .as_bytes(),
+    );
+    write_tmp("big_xref.pdf", &out)
+}
+
+#[test]
+fn sintetico_xref_clasico_grande_carga() {
+    let src = build_big_xref_pdf();
+    let doc = load_document(&src).expect("PDF con tabla xref grande debe cargar");
+    assert_eq!(doc.entries.len(), 15_000, "toda la tabla debe leerse, no solo la ventana");
+    assert_eq!(doc.pages.len(), 1);
+    let _ = fs::remove_file(&src);
 }

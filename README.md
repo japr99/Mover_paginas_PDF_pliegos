@@ -174,4 +174,4 @@ docs/
 
 ---
 
-**JAPR - 2027** · v2.0
+**JAPR - 2027** · v2.0 · Licencia: MIT

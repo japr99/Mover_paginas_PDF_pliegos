@@ -3,6 +3,7 @@ name = "mover_paginas_2027"
 version = "2.0.0"
 edition = "2021"
 description = "Reordena (mueve) páginas de PDFs sin modificar su contenido"
+license = "MIT"
 
 [[bin]]
 name = "mover_paginas_2027"

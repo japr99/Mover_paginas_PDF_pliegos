@@ -1,18 +1,78 @@
-//! UI de Mover Páginas 2027 (egui), replicando la app original
-//! ("Mover paginas Cortadas PDF.py", tkinter): selección de PDF, nombre
-//! del documento, total de páginas, rango de inicio/fin, ejecución y
-//! resultado.
+//! UI de Mover Páginas 2027 (egui) — mismo diseño monocromo que ScaleTools:
+//! título grande, secciones con cabeceras grises en MAYÚSCULAS, divisores
+//! finos de 1px, controles de 52px, zona de resultado de altura fija (el
+//! botón «Ejecutar» nunca se mueve) y pie de firma centrado.
 //!
 //! Tema: sigue el modo día/noche del sistema (modificable con el botón
-//! "Tema: …"). El modo día usa una paleta de más contraste que la
+//! "Tema: …"). El modo día usa una paleta monocroma de más contraste que la
 //! standard de egui.
+//!
+//! Windows: tipografía más grande (módulo `font`): en PC el texto calibrado
+//! en macOS queda pequeño para los controles de 52px. En macOS todos los
+//! valores conservan sus originales (la apariencia de Mac no se toca).
 
 use crate::config::ThemeMode;
 use crate::pdf;
-use eframe::egui::{self, Widget};
+use eframe::egui;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Instant;
+
+/// Altura de los controles (botones y campos), igual a ScaleTools.
+const CONTROL_H: f32 = 52.0;
+/// Tipografía y medidas de control SOLO en Windows: el diseño se calibró en
+/// macOS Retina y en PC el texto queda pequeño para los controles de 52px.
+/// En macOS el módulo conserva los valores originales de ScaleTools (la
+/// apariencia de Mac no se toca).
+#[cfg(target_os = "windows")]
+mod font {
+    pub const TITLE: f32 = 32.0;
+    /// Tamaño de letra del cuerpo (botones, campos, info y resultado):
+    /// igual al del botón «Tema:» (SMALL) que es el que se ve bien en PC.
+    pub const BODY: f32 = 16.0;
+    pub const SMALL: f32 = 16.0;
+    pub const HEADER: f32 = 22.0;
+    /// Texto de resultado tras procesar (mismo cuerpo que lo demás).
+    pub const RESULT: f32 = 16.0;
+    pub const RESULT_ERR: f32 = 16.0;
+    /// Altura FIJA de la zona de resultado (hasta 3 líneas de RESULT).
+    pub const RESULT_H: f32 = 96.0;
+    /// Altura FIJA del bloque de info (3 líneas de BODY).
+    pub const INFO_H: f32 = 76.0;
+    /// Reserva bajo «Ejecutar» para el pie de firma.
+    pub const FOOT_RESERVE: f32 = 30.0;
+    /// Margen vertical de los campos para centrar BODY en 52px.
+    pub const FIELD_MARGIN_V: f32 = 14.0;
+}
+#[cfg(not(target_os = "windows"))]
+mod font {
+    pub const TITLE: f32 = 28.0;
+    pub const BODY: f32 = 18.0;
+    pub const SMALL: f32 = 12.0;
+    pub const HEADER: f32 = 18.0;
+    pub const RESULT: f32 = 24.0;
+    pub const RESULT_ERR: f32 = 18.0;
+    pub const RESULT_H: f32 = 124.0;
+    pub const INFO_H: f32 = 84.0;
+    pub const FOOT_RESERVE: f32 = 25.0;
+    pub const FIELD_MARGIN_V: f32 = 14.0;
+}
+/// Altura FIJA de la zona de resultado: «Procesando PDF» y el mensaje final
+/// («Se ha creado el nuevo archivo PDF: <ruta larga>») pueden ocupar varias
+/// líneas con nombres enormes. El botón «Ejecutar» no se mueve.
+const RESULT_H: f32 = font::RESULT_H;
+/// Altura FIJA del bloque de info bajo «Seleccionar PDF» (hasta 3 líneas:
+/// nombre del documento y total de páginas): cargar o no el PDF no mueve
+/// nada debajo.
+const INFO_H: f32 = font::INFO_H;
+/// Gris de las cabeceras de sección (#8a8a8a de ScaleTools).
+const HEADER_GRAY: egui::Color32 = egui::Color32::from_rgb(0x8a, 0x8a, 0x8a);
+/// Gris del pie de firma (#888888 de ScaleTools).
+const FOOT_GRAY: egui::Color32 = egui::Color32::from_rgb(0x88, 0x88, 0x88);
+/// Color del divisor: 1px gris al 40% (#80808066 de ScaleTools).
+fn divider_color() -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(0x80, 0x80, 0x80, 0x66)
+}
 
 enum UiEvent {
     Done(Result<String, String>),
@@ -36,7 +96,48 @@ pub struct MoverPaginasApp {
 }
 
 impl MoverPaginasApp {
-    pub fn new(_cc: &eframe::CreationContext) -> Self {
+    pub fn new(cc: &eframe::CreationContext) -> Self {
+        // Tipografía y formas, escala de ScaleTools (cuerpo/botones 18px y
+        // pie 12px en macOS; en Windows cuerpo 16px = pie, ver `font`),
+        // esquinas redondeadas 6px.
+        // OJO: en egui 0.29 hay un estilo para el tema oscuro y otro para el
+        // claro (`dark_style`/`light_style`); `style_mut` solo tocaba el del
+        // tema activo al arrancar y, al detectar Windows el tema claro, la UI
+        // se quedaba con los tamaños por defecto de egui (letra 14px).
+        // `all_styles_mut` aplica los cambios a AMBOS.
+        cc.egui_ctx.all_styles_mut(|style| {
+            style.text_styles = vec![
+                (
+                    egui::TextStyle::Heading,
+                    egui::FontId::new(font::TITLE, egui::FontFamily::Proportional),
+                ),
+                (
+                    egui::TextStyle::Body,
+                    egui::FontId::new(font::BODY, egui::FontFamily::Proportional),
+                ),
+                (
+                    egui::TextStyle::Button,
+                    egui::FontId::new(font::BODY, egui::FontFamily::Proportional),
+                ),
+                (
+                    egui::TextStyle::Monospace,
+                    egui::FontId::new(font::BODY, egui::FontFamily::Monospace),
+                ),
+                (
+                    egui::TextStyle::Small,
+                    egui::FontId::new(font::SMALL, egui::FontFamily::Proportional),
+                ),
+            ]
+            .into_iter()
+            .collect();
+            style.spacing.item_spacing = egui::vec2(8.0, 5.0);
+            let rounding = egui::Rounding::same(6.0);
+            style.visuals.widgets.inactive.rounding = rounding;
+            style.visuals.widgets.hovered.rounding = rounding;
+            style.visuals.widgets.active.rounding = rounding;
+            style.visuals.widgets.noninteractive.rounding = rounding;
+        });
+
         Self {
             file_path: None,
             num_pages: 0,
@@ -70,7 +171,7 @@ impl MoverPaginasApp {
         }
     }
 
-    /// "Selecciona un PDF": diálogo nativo + carga estructural del PDF
+    /// "Seleccionar PDF": diálogo nativo + carga estructural del PDF
     /// (como el original: muestra nombre del documento y total de páginas).
     fn pick_pdf(&mut self) {
         let picked = rfd::FileDialog::new()
@@ -140,26 +241,46 @@ impl MoverPaginasApp {
     }
 }
 
-/// Modo día con más contraste que el default de egui: paneles grises,
-/// área central blanca, controles blancos con borde definido y texto
-/// oscuro fuerte.
+/// Modo día monocromo (idioma visual de ScaleTools): fondo blanco, controles
+/// blancos con borde gris definido y texto oscuro fuerte.
 fn light_visuals() -> egui::Visuals {
     let mut v = egui::Visuals::light();
-    v.panel_fill = egui::Color32::from_gray(228);
-    v.window_fill = egui::Color32::from_gray(248);
-    v.extreme_bg_color = egui::Color32::from_gray(252);
+    v.window_fill = egui::Color32::WHITE;
+    v.extreme_bg_color = egui::Color32::WHITE;
     // Controles (botones, campos): blancos con borde gris definido
     v.widgets.inactive.bg_fill = egui::Color32::WHITE;
-    v.widgets.inactive.weak_bg_fill = egui::Color32::from_gray(240);
+    v.widgets.inactive.weak_bg_fill = egui::Color32::from_gray(248);
     v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0f32, egui::Color32::from_gray(130));
     v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0f32, egui::Color32::from_gray(20));
-    v.widgets.hovered.bg_fill = egui::Color32::from_gray(215);
+    v.widgets.hovered.bg_fill = egui::Color32::from_gray(236);
     v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0f32, egui::Color32::from_gray(70));
     v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0f32, egui::Color32::from_gray(10));
-    v.widgets.active.bg_fill = egui::Color32::from_gray(198);
+    v.widgets.active.bg_fill = egui::Color32::from_gray(222);
     v.widgets.active.bg_stroke = egui::Stroke::new(1.0f32, egui::Color32::from_gray(50));
     v.widgets.active.fg_stroke = egui::Stroke::new(1.0f32, egui::Color32::BLACK);
     v
+}
+
+/// Cabecera de sección: semibold gris #8a8a8a (estilo ScaleTools); 18px en
+/// macOS y 22px en Windows (`font::HEADER`).
+fn section_header(ui: &mut egui::Ui, text: &str) {
+    ui.add(egui::Label::new(
+        egui::RichText::new(text.to_uppercase())
+            .size(font::HEADER)
+            .strong()
+            .color(HEADER_GRAY),
+    ));
+}
+
+/// Divisor de sección: línea 1px gris al 40% con 2px de aire a cada lado
+/// (equivalente a los `Rectangle` de `app.slint` de ScaleTools).
+fn divider(ui: &mut egui::Ui) {
+    ui.add_space(8.0);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter()
+        .hline(rect.x_range(), rect.center().y, egui::Stroke::new(1.0_f32, divider_color()));
+    ui.add_space(8.0);
 }
 
 impl eframe::App for MoverPaginasApp {
@@ -176,7 +297,8 @@ impl eframe::App for MoverPaginasApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
 
-        // Drenar eventos del hilo de movimiento
+        // Drenar eventos del hilo de movimiento (sacar el receiver para no
+        // pelear con el borrow de self dentro del bucle)
         if let Some(rx) = self.rx.take() {
             let mut finished = false;
             while let Ok(ev) = rx.try_recv() {
@@ -199,125 +321,173 @@ impl eframe::App for MoverPaginasApp {
             }
         }
 
-        // Panel superior: conmutador de tema (a la derecha)
-        egui::TopBottomPanel::top("top_panel").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(self.theme_mode.label()).clicked() {
-                        self.theme_mode = self.theme_mode.next();
-                    }
-                });
-            });
-        });
-
-        // Panel inferior: firma abajo a la izquierda y versión abajo a la
-        // derecha.
-        egui::TopBottomPanel::bottom("bottom_panel").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("JAPR - 2027").small());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new("v2.0").small());
-                });
-            });
-        });
-
-        // Contenido central (fondo blanco en modo día)
+        // Contenido: una sola columna (mismo esquema que `app.slint` de
+        // ScaleTools: título, secciones con divisores, aire flexible antes
+        // de la acción y pie centrado).
         let central_fill = if dark {
             egui::Visuals::dark().panel_fill
         } else {
-            egui::Color32::from_gray(250)
+            egui::Color32::WHITE
         };
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::central_panel(&ctx.style())
                     .fill(central_fill)
-                    .inner_margin(12.0),
+                    .inner_margin(16.0),
             )
             .show(ctx, |ui| {
-                // Columna única centrada (OJO: nada de horizontal_centered,
-                // que reserva TODA la altura restante y rompe el espaciado).
+                // Columna única: los widgets directos se centran en X.
                 ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                    ui.add_space(6.0);
+                    // Conmutador de tema: pequeño y discreto, arriba a la
+                    // derecha (fuera del idioma visual, solo funcionalidad).
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let label = self.theme_mode.label();
+                            // Chip con el estilo normal de botón (borde y
+                            // relleno) para que se reconozca como botón.
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(label)
+                                            .size(font::SMALL)
+                                            .color(FOOT_GRAY),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                self.theme_mode = self.theme_mode.next();
+                            }
+                        });
+                    });
 
-                    if ui.button("Selecciona un PDF").clicked() {
+                    // ── Título ─────────────────────────────────────
+                    ui.add_space(4.0);
+                    ui.add(egui::Label::new(
+                        egui::RichText::new("Mover Páginas").size(font::TITLE).strong(),
+                    ));
+                    ui.add_space(10.0); // aire antes de la primera línea
+                    divider(ui);
+
+                    // ── Archivo ────────────────────────────────────
+                    section_header(ui, "Archivo");
+                    let w = ui.available_width();
+                    if ui
+                        .add_sized([w, CONTROL_H], egui::Button::new("Seleccionar PDF"))
+                        .clicked()
+                    {
                         self.pick_pdf();
                     }
-                    ui.add_space(10.0);
-
-                    // Nombre del documento y total de páginas (solo si hay
-                    // archivo cargado; evita huecos fantasma)
-                    if !self.nombre_label.is_empty() {
-                        let nombre = self.nombre_label.clone();
-                        ui.add(egui::Label::new(egui::RichText::new(nombre)).wrap());
-                        ui.add_space(6.0);
-                        let paginas = self.paginas_label.clone();
-                        ui.label(&paginas);
+                    // Bloque de info con altura FIJA: nombre del documento
+                    // y total de páginas. Cargar o no el PDF no mueve nada
+                    // debajo.
+                    let nombre = self.nombre_label.clone();
+                    let paginas = self.paginas_label.clone();
+                    let frame = egui::Frame::none().show(ui, |ui| {
+                        // Nombre de documento (centrado, con wrap)
+                        if !nombre.is_empty() {
+                            ui.add(egui::Label::new(egui::RichText::new(&nombre).strong()).wrap());
+                        }
+                        // Total de páginas: solo si hay datos (evita huecos
+                        // fantasma)
+                        if !paginas.is_empty() {
+                            ui.label(&paginas);
+                        }
+                    });
+                    let used = frame.response.rect.height();
+                    if used < INFO_H {
+                        ui.add_space(INFO_H - used);
                     }
-                    ui.add_space(12.0);
 
-                    // Campos del rango (como el original: etiqueta encima,
-                    // campo debajo, centrados)
-                    ui.label("Página de Inicio:");
-                    ui.add_space(2.0);
+                    divider(ui);
+
+                    // ── Rango ──────────────────────────────────────
+                    section_header(ui, "Rango");
+                    // Campos más estrechos que la ventana: añadidos DIRECTO
+                    // a la columna, que los centra (Align::Center). El
+                    // truco previo de relleno simétrico (`add_space(pad)`
+                    // dentro de un `horizontal`) hacía que egui expandiera
+                    // el `max_rect` de la columna cuando la fila no encajaba
+                    // exacto, desplazando a la derecha todo lo de debajo.
+                    let field_w = 240.0_f32.min(ui.available_width());
+                    // Valor y hint centrados verticalmente dentro de los
+                    // 52px (margen superior ≈ (52 - alto de línea)/2; por
+                    // plataforma, ver `font::FIELD_MARGIN_V`).
                     let mut inicio = self.inicio_input.clone();
-                    if egui::TextEdit::singleline(&mut inicio)
-                        .desired_width(150.0)
-                        .ui(ui)
-                        .changed()
-                    {
+                    let resp = ui.add_sized(
+                        [field_w, CONTROL_H],
+                        egui::TextEdit::singleline(&mut inicio)
+                            .hint_text("Página de inicio")
+                            .margin(egui::Margin::symmetric(8.0, font::FIELD_MARGIN_V)),
+                    );
+                    if resp.changed() {
                         self.inicio_input = inicio;
                     }
                     ui.add_space(8.0);
-
-                    ui.label("Página Final (múltiplo de 4):");
-                    ui.add_space(2.0);
                     let mut fin = self.fin_input.clone();
-                    if egui::TextEdit::singleline(&mut fin)
-                        .desired_width(150.0)
-                        .ui(ui)
-                        .changed()
-                    {
+                    let resp = ui.add_sized(
+                        [field_w, CONTROL_H],
+                        egui::TextEdit::singleline(&mut fin)
+                            .hint_text("Página final (múltiplo de 4)")
+                            .margin(egui::Margin::symmetric(8.0, font::FIELD_MARGIN_V)),
+                    );
+                    if resp.changed() {
                         self.fin_input = fin;
                     }
-                    ui.add_space(14.0);
 
-                    let ejecutar =
-                        ui.add_enabled(!self.processing, egui::Button::new("Ejecutar"));
-                    if ejecutar.clicked() {
+                    divider(ui);
+
+                    // ── Resultado ──────────────────────────────────
+                    // Altura FIJA: el área siempre ocupa su hueco (aunque
+                    // esté vacía); así el botón «Ejecutar» no se mueve al
+                    // procesar.
+                    section_header(ui, "Resultado");
+                    let proceso = self.resultado_label.clone();
+                    let frame = egui::Frame::none().show(ui, |ui| {
+                        if !proceso.is_empty() {
+                            // Éxitos mayores (caben siempre); el resto
+                            // (procesando y errores) algo menores.
+                            let size = if proceso.starts_with("Se ha creado") {
+                                font::RESULT
+                            } else {
+                                font::RESULT_ERR
+                            };
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(&proceso).size(size)).wrap(),
+                            );
+                        }
+                    });
+                    let used_h = frame.response.rect.height();
+                    if used_h < RESULT_H {
+                        ui.add_space(RESULT_H - used_h);
+                    }
+
+                    // Aire antes de la acción (reparte lo que sobre). Se
+                    // reserva el alto del botón «Ejecutar» + el pie para que
+                    // el pie nunca quede recortado por la ventana.
+                    let reserve = CONTROL_H + font::FOOT_RESERVE;
+                    let aire = (ui.available_size().y - reserve).max(0.0);
+                    ui.add_space(aire);
+
+                    // ── Acción y pie ───────────────────────────────
+                    // Se añade DIRECTO a la columna (mismo camino que
+                    // «Seleccionar PDF», que sí centraba): `add_enabled_ui`
+                    // creaba un `scope` con una UI hija que no heredaba el
+                    // centrado de la columna y desplazaba el botón ~14px a la
+                    // derecha. Mientras procesa: sin click y texto en gris.
+                    let label_ejecutar = if self.processing {
+                        egui::RichText::new("Ejecutar").color(egui::Color32::GRAY)
+                    } else {
+                        egui::RichText::new("Ejecutar")
+                    };
+                    let resp = ui.add_sized([w, CONTROL_H], egui::Button::new(label_ejecutar));
+                    if !self.processing && resp.clicked() {
                         self.ejecutar();
                     }
-
-                    // Resultado: tarjeta con la ruta COMPLETA (wrap, sin
-                    // truncar). Ancho fijo medido (galley con wrap) +
-                    // relleno simétrico: el Frame de egui dentro de la
-                    // columna centrada se desplazaba y desalineaba los
-                    // márgenes izq/der.
-                    if !self.resultado_label.is_empty() {
-                        ui.add_space(8.0);
-                        let proceso = self.resultado_label.clone();
-                        let avail = ui.available_width();
-                        let gal = egui::WidgetText::from(proceso.as_str()).into_galley(
-                            ui,
-                            Some(egui::TextWrapMode::Wrap),
-                            (avail - 48.0).min(640.0),
-                            egui::TextStyle::Body,
-                        );
-                        let card_inner_w = gal.size().x;
-                        let card_w = card_inner_w + 18.0; // inner margin 8*2 + stroke
-                        let pad = ((avail - card_w) / 2.0).max(0.0);
-                        ui.horizontal(|ui| {
-                            ui.add_space(pad);
-                            egui::Frame::group(ui.style())
-                                .inner_margin(egui::Margin::same(8.0))
-                                .show(ui, |ui| {
-                                    ui.set_width(card_inner_w);
-                                    ui.add(
-                                        egui::Label::new(egui::RichText::new(&proceso)).wrap(),
-                                    );
-                                });
-                            ui.add_space(pad);
-                        });
-                    }
+                    ui.add(egui::Label::new(
+                        egui::RichText::new("JAPR 2027 - Version 2.1")
+                            .size(font::SMALL)
+                            .color(FOOT_GRAY),
+                    ));
                 });
             });
     }

@@ -111,8 +111,10 @@ el pliego final.
 ```
 
 Genera `Mover paginas Cortadas 2027.app` (firmada ad-hoc) en la carpeta del
-proyecto. La ventana es de 600×430 y el tema (claro/oscuro) sigue la
-configuración del sistema.
+proyecto. La ventana es de 520×740 (no redimensionable), la interfaz sigue el
+lenguaje visual de ScaleTools (secciones con cabeceras grises, controles de
+52 px y pie de versión) y el tema (claro/oscuro) sigue la configuración del
+sistema.
 
 ### Windows 11
 
@@ -170,8 +172,8 @@ docs/
 - Escritura **atómica**: archivo `.part` + rename al destino.
 - Uso de memoria acotado (streaming, sin cargar el PDF entero).
 - Dependencias: `eframe`/`egui` 0.29 (glow), `rfd`, `flate2`, `dark-light`.
-- Versión: **2.0.0** · pie de la app: `JAPR - 2027` · `v2.0`.
+- Versión: **2.1.0** · pie de la app: `JAPR 2027 - Version 2.1`.
 
 ---
 
-**JAPR - 2027** · v2.0 · Licencia: MIT
+**JAPR - 2027** · v2.1 · Licencia: MIT
